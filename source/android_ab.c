@@ -272,10 +272,14 @@ int android_ab_fetch(const char *cfg_path, size_t ramdisk_reserve,
       }
       dirty = false;
     }
+    /* The boot image holds recovery too; normal boots must say so. */
+    bool recovery = !strncmp((const char *)blk0, "boot-recovery", 13);
     size_t n = strlen(out->cmdline);
     snprintf(out->cmdline + n, sizeof(out->cmdline) - n,
-             " androidboot.slot_suffix=_%c", 'a' + slot);
-    notify("[A/B] Booting slot %c (%s, %u tries left)\n", 'a' + slot,
+             " androidboot.slot_suffix=_%c%s", 'a' + slot,
+             recovery ? "" : " androidboot.force_normal_boot=1");
+    notify("[A/B] Booting %s on slot %c (%s, %u tries left)\n",
+           recovery ? "recovery" : "Android", 'a' + slot,
            ctrl.slot_info[slot].successful_boot ? "successful" : "unverified",
            ctrl.slot_info[slot].tries_remaining);
     ret = 0;

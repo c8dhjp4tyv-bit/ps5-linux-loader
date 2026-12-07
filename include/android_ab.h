@@ -12,7 +12,9 @@
  * kernel and ramdisk then come from the raw boot_a/boot_b partitions of the
  * same disk, selected with the standard Android bootloader_control metadata
  * in misc, so the stock BootControl HAL and update_engine drive updates and
- * a slot that never boots falls back to the other one.
+ * a slot that never boots falls back to the other one. The boot image
+ * carries recovery as well (recovery as boot): normal boots get
+ * androidboot.force_normal_boot=1 unless misc asks for boot-recovery.
  */
 
 #define AB_CFG_NAME "android-ab.cfg"
