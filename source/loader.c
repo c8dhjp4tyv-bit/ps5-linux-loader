@@ -1,4 +1,5 @@
 #include "loader.h"
+#include "android_ab.h"
 #include "bluetooth.h"
 #include "config.h"
 #include "firmware.h"
@@ -118,9 +119,11 @@ void trim_newline(char *s) {
   }
 }
 
-int fetch_linux(struct linux_info *info) {
+// Reads bzImage and initrd.img from the FAT boot files.
+static int fetch_boot_files(char *initrd_path, void **bzimage_out,
+                            ssize_t *bzimage_size_out, void **initrd_out,
+                            ssize_t *initrd_size_out, size_t *initrd_map_out) {
   char bzimage_path[256];
-  char initrd_path[256];
 
   ssize_t bzimage_size = find_and_get_size_of_file("bzImage", bzimage_path);
   if (bzimage_size < 0) {
@@ -171,6 +174,44 @@ int fetch_linux(struct linux_info *info) {
     return -1;
   }
 
+  *bzimage_out = bzimage;
+  *bzimage_size_out = bzimage_size;
+  *initrd_out = initrd;
+  *initrd_size_out = initrd_size;
+  *initrd_map_out = initrd_map;
+  return 0;
+}
+
+int fetch_linux(struct linux_info *info) {
+  char initrd_path[256];
+  void *bzimage, *initrd;
+  ssize_t bzimage_size, initrd_size;
+  size_t initrd_map;
+  /* Extra kernel arguments from an Android boot image, when booting A/B. */
+  char ab_cmdline[sizeof(((struct ab_boot *)0)->cmdline)] = {};
+
+  /*
+   * Android A/B (opt-in): with android-ab.cfg next to the boot files, the
+   * kernel and ramdisk come from the active boot_a/boot_b partition instead.
+   * Firmware dumps still go next to android-ab.cfg.
+   */
+  if (find_and_get_size_of_file(AB_CFG_NAME, initrd_path) >= 0) {
+    struct ab_boot ab;
+    if (android_ab_fetch(initrd_path, INITRD_FIRMWARE_RESERVE, &ab)) {
+      notify("Android A/B boot failed - Aborting\n");
+      return -1;
+    }
+    bzimage = ab.kernel;
+    bzimage_size = (ssize_t)ab.kernel_size;
+    initrd = ab.ramdisk;
+    initrd_size = (ssize_t)ab.ramdisk_size;
+    initrd_map = ab.ramdisk_map;
+    strcpy(ab_cmdline, ab.cmdline);
+  } else if (fetch_boot_files(initrd_path, &bzimage, &bzimage_size, &initrd,
+                              &initrd_size, &initrd_map)) {
+    return -1;
+  }
+
   if (dump_device_firmwares(initrd_path) < 0) {
     notify(
         "Something went wrong while dumping device firmwares - Continuing\n");
@@ -214,6 +255,11 @@ int fetch_linux(struct linux_info *info) {
   } else {
     trim_newline(cmdline);
   }
+  if (strlen(cmdline) + strlen(ab_cmdline) >= sizeof(cmdline)) {
+    notify("Kernel command line too long - Aborting\n");
+    return -1;
+  }
+  strcat(cmdline, ab_cmdline);
 
   info->linux_info = kernel_cave_linux_info;
   info->bzimage = kernel_cave_bzImage;
